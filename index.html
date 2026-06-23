@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>エルゴノミクス 休憩タイマー 20-20-20</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  .ring-track { stroke: #1e293b; }
+  .ring-progress { stroke: #6366f1; stroke-linecap: round; transition: stroke-dashoffset 1s linear; transform-origin: center; transform: rotate(-90deg); }
+  .ring-progress.break-mode { stroke: #22c55e; }
+  .ring-progress.stretch-mode { stroke: #f59e0b; }
+  body { background: #030712; }
+  .phase-work { color: #818cf8; }
+  .phase-break { color: #4ade80; }
+  .phase-stretch { color: #fbbf24; }
+  .stretch-card { transition: transform 0.2s; }
+  .stretch-card:hover { transform: scale(1.02); }
+  .stat-box { background: #0f172a; border: 1px solid #1e293b; }
+</style>
+</head>
+<body class="text-gray-100 min-h-screen">
+<div class="max-w-3xl mx-auto px-4 py-8">
+  <h1 class="text-2xl font-bold mb-1 text-indigo-400">エルゴノミクス 休憩タイマー</h1>
+  <p class="text-gray-400 text-sm mb-1">20-20-20 ルール: 20分作業 → 20秒休憩 → 20フィート先を見る</p>
+  <p class="text-yellow-600 text-xs mb-6">※ これは娯楽・参考目的のツールです。医療助言ではありません。眼の症状には医師にご相談ください。</p>
+
+  <!-- Main timer -->
+  <div class="flex flex-col items-center mb-8">
+    <div class="relative w-52 h-52 mb-4">
+      <svg viewBox="0 0 200 200" class="w-full h-full" aria-hidden="true">
+        <circle cx="100" cy="100" r="88" fill="none" stroke-width="12" class="ring-track"/>
+        <circle id="ring" cx="100" cy="100" r="88" fill="none" stroke-width="12"
+          stroke-dasharray="553" stroke-dashoffset="0" class="ring-progress"/>
+      </svg>
+      <div class="absolute inset-0 flex flex-col items-center justify-center">
+        <div id="phase-label" class="text-xs font-medium phase-work mb-1">作業中</div>
+        <div id="timer-display" class="text-5xl font-mono font-bold text-white">20:00</div>
+        <div id="sub-label" class="text-xs text-gray-400 mt-1"></div>
+      </div>
+    </div>
+
+    <!-- Controls -->
+    <div class="flex gap-3 mb-4">
+      <button id="btn-start" onclick="toggleTimer()" class="px-6 py-3 bg-indigo-600 hover:bg-indigo-500 rounded-xl font-medium text-sm" aria-label="タイマーを開始・一時停止">開始</button>
+      <button onclick="resetTimer()" class="px-4 py-3 bg-gray-800 hover:bg-gray-700 rounded-xl text-sm" aria-label="タイマーをリセット">リセット</button>
+      <button onclick="skipPhase()" class="px-4 py-3 bg-gray-800 hover:bg-gray-700 rounded-xl text-sm" aria-label="フェーズをスキップ">スキップ</button>
+    </div>
+
+    <!-- Sound toggle -->
+    <div class="flex items-center gap-2 mb-2">
+      <input type="checkbox" id="sound-on" checked class="w-4 h-4 accent-indigo-500" aria-label="通知音を有効にする">
+      <label for="sound-on" class="text-sm text-gray-300">通知音</label>
+      <span class="text-gray-600">|</span>
+      <input type="checkbox" id="notif-on" class="w-4 h-4 accent-indigo-500" aria-label="ブラウザ通知を要求する">
+      <label for="notif-on" class="text-sm text-gray-300 cursor-pointer" onclick="requestNotif()">ブラウザ通知</label>
+    </div>
+  </div>
+
+  <!-- Custom intervals -->
+  <div class="bg-gray-900 rounded-xl p-4 mb-6">
+    <h2 class="text-sm font-medium text-gray-300 mb-3">カスタム間隔</h2>
+    <div class="grid grid-cols-2 gap-4">
+      <div>
+        <label class="block text-xs text-gray-400 mb-1" for="work-min">作業時間 (分)</label>
+        <input id="work-min" type="number" min="1" max="120" value="20"
+          class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-indigo-500"
+          onchange="updateIntervals()" aria-label="作業時間（分）">
+      </div>
+      <div>
+        <label class="block text-xs text-gray-400 mb-1" for="break-sec">休憩時間 (秒)</label>
+        <input id="break-sec" type="number" min="5" max="300" value="20"
+          class="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-indigo-500"
+          onchange="updateIntervals()" aria-label="休憩時間（秒）">
+      </div>
+    </div>
+    <p class="text-xs text-gray-500 mt-2">20-20-20 デフォルト: 20分作業 / 20秒休憩</p>
+  </div>
+
+  <!-- Stats -->
+  <div class="grid grid-cols-3 gap-3 mb-6">
+    <div class="stat-box rounded-xl p-3 text-center">
+      <div id="stat-cycles" class="text-2xl font-bold text-indigo-400">0</div>
+      <div class="text-xs text-gray-400 mt-1">本日サイクル数</div>
+    </div>
+    <div class="stat-box rounded-xl p-3 text-center">
+      <div id="stat-work" class="text-2xl font-bold text-blue-400">0</div>
+      <div class="text-xs text-gray-400 mt-1">作業時間 (分)</div>
+    </div>
+    <div class="stat-box rounded-xl p-3 text-center">
+      <div id="stat-breaks" class="text-2xl font-bold text-green-400">0</div>
+      <div class="text-xs text-gray-400 mt-1">休憩回数</div>
+    </div>
+  </div>
+
+  <!-- Stretch guide -->
+  <div class="mb-4">
+    <h2 class="text-lg font-semibold text-gray-200 mb-3">デスクワーク ストレッチ ガイド (8種)</h2>
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3" id="stretch-grid"></div>
+  </div>
+</div>
+
+<!-- Break overlay -->
+<div id="break-overlay" class="fixed inset-0 hidden flex-col items-center justify-center z-50" style="background:rgba(0,0,0,0.92)">
+  <div class="text-center max-w-sm px-6">
+    <div id="overlay-emoji" class="text-6xl mb-4" aria-hidden="true">👁️</div>
+    <div id="overlay-title" class="text-2xl font-bold text-green-400 mb-2">休憩タイム！</div>
+    <div id="overlay-desc" class="text-gray-300 text-sm mb-6">20フィート（約6m）先を20秒間眺めてください。<br>目の筋肉を休ませましょう。</div>
+    <div id="overlay-timer" class="text-6xl font-mono font-bold text-white mb-6">20</div>
+    <button onclick="skipPhase()" class="px-6 py-3 bg-gray-700 hover:bg-gray-600 rounded-xl text-sm" aria-label="休憩をスキップ">スキップ</button>
+  </div>
+</div>
+
+<script>
+const STORAGE_KEY = 'app-factory-ergonomic-break-timer-v1';
+
+const STRETCHES = [
+  {
+    name: '首の左右ストレッチ',
+    emoji: '🧘',
+    desc: '首をゆっくり左右に傾け、各側10秒キープ。耳を肩に近づけるイメージで。',
+    duration: '各10秒 × 2',
+    benefit: '首・肩のこり緩和'
+  },
+  {
+    name: '肩のロール',
+    emoji: '🔄',
+    desc: '肩を前→上→後→下と大きく円を描くように10回。逆方向も同様に。',
+    duration: '各10回',
+    benefit: '肩甲骨周りの血流促進'
+  },
+  {
+    name: '胸を開くストレッチ',
+    emoji: '💪',
+    desc: '両手を背中で組み、胸を前に突き出すように肩甲骨を寄せて15秒キープ。',
+    duration: '15秒 × 2セット',
+    benefit: '猫背改善・胸の筋肉ほぐし'
+  },
+  {
+    name: '手首・手のひらストレッチ',
+    emoji: '🤲',
+    desc: '腕を前に伸ばし、もう片方の手で指を反らせて10秒。手のひら側・甲側を交互に。',
+    duration: '各10秒 × 2',
+    benefit: 'タイピング疲れ・腱鞘炎予防'
+  },
+  {
+    name: '眼球運動',
+    emoji: '👁️',
+    desc: '目を閉じたまま上下左右に動かして10秒。その後遠くをぼんやり眺める。',
+    duration: '10秒 + 遠視20秒',
+    benefit: '眼精疲労軽減（20-20-20と組み合わせ）'
+  },
+  {
+    name: '腰のひねりストレッチ',
+    emoji: '🪑',
+    desc: '椅子に座ったまま背筋を伸ばし、上半身を左右に15°ほどゆっくりひねる。各5回。',
+    duration: '各5回',
+    benefit: '腰痛予防・体幹ほぐし'
+  },
+  {
+    name: 'ふくらはぎポンプ',
+    emoji: '🦵',
+    desc: '床に足をつけたまま、かかとを上げ下げを20回繰り返す。エコノミー症候群予防。',
+    duration: '20回 × 2セット',
+    benefit: '下肢血流促進・むくみ軽減'
+  },
+  {
+    name: '深呼吸リセット',
+    emoji: '🌬️',
+    desc: '4秒かけて鼻から吸い、7秒止めて、8秒かけて口からゆっくり吐く（4-7-8呼吸）。3セット。',
+    duration: '3セット',
+    benefit: 'ストレス軽減・集中力回復'
+  }
+];
+
+// State
+let workSec = 20 * 60;
+let breakSec = 20;
+let remaining = workSec;
+let totalWorkSec = workSec;
+let phase = 'work'; // 'work' | 'break'
+let running = false;
+let intervalId = null;
+let audioCtx = null;
+
+const stats = { date: today(), cycles: 0, workMin: 0, breaks: 0 };
+
+function today() { return new Date().toISOString().slice(0,10); }
+
+function loadStorage() {
+  try {
+    const d = JSON.parse(localStorage.getItem(STORAGE_KEY)||'{}');
+    if(d.workSec) { workSec = d.workSec; document.getElementById('work-min').value = Math.round(workSec/60); }
+    if(d.breakSec) { breakSec = d.breakSec; document.getElementById('break-sec').value = breakSec; }
+    if(d.stats && d.stats.date === today()) {
+      stats.cycles = d.stats.cycles||0;
+      stats.workMin = d.stats.workMin||0;
+      stats.breaks = d.stats.breaks||0;
+    }
+    remaining = workSec;
+    totalWorkSec = workSec;
+  } catch(e){}
+}
+function saveStorage() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify({workSec, breakSec, stats}));
+}
+
+function updateIntervals() {
+  const wm = parseInt(document.getElementById('work-min').value)||20;
+  const bs = parseInt(document.getElementById('break-sec').value)||20;
+  workSec = Math.max(60, wm*60);
+  breakSec = Math.max(5, bs);
+  if(!running) {
+    remaining = phase==='work' ? workSec : breakSec;
+    totalWorkSec = phase==='work' ? workSec : breakSec;
+    updateDisplay();
+  }
+  saveStorage();
+}
+
+function toggleTimer() {
+  if(running) { pauseTimer(); } else { startTimer(); }
+}
+
+function startTimer() {
+  running = true;
+  document.getElementById('btn-start').textContent = '一時停止';
+  document.getElementById('btn-start').setAttribute('aria-label','タイマーを一時停止');
+  intervalId = setInterval(tick, 1000);
+}
+
+function pauseTimer() {
+  running = false;
+  document.getElementById('btn-start').textContent = '再開';
+  document.getElementById('btn-start').setAttribute('aria-label','タイマーを再開');
+  clearInterval(intervalId);
+}
+
+function resetTimer() {
+  pauseTimer();
+  phase = 'work';
+  remaining = workSec;
+  totalWorkSec = workSec;
+  document.getElementById('btn-start').textContent = '開始';
+  hideOverlay();
+  updateDisplay();
+}
+
+function skipPhase() {
+  nextPhase();
+}
+
+function tick() {
+  remaining--;
+  // accumulate work stats
+  if(phase==='work') {
+    stats.workMin = Math.round((stats.workMin * 60 + 1) / 60 * 10) / 10;
+  }
+  updateDisplay();
+  if(remaining <= 0) nextPhase();
+}
+
+function nextPhase() {
+  clearInterval(intervalId);
+  if(phase==='work') {
+    // transition to break
+    playSound('break');
+    stats.breaks++;
+    phase = 'break';
+    remaining = breakSec;
+    totalWorkSec = breakSec;
+    showOverlay();
+  } else {
+    // transition to work
+    playSound('work');
+    stats.cycles++;
+    phase = 'work';
+    remaining = workSec;
+    totalWorkSec = workSec;
+    hideOverlay();
+  }
+  saveStorage();
+  updateDisplay();
+  if(running) {
+    intervalId = setInterval(tick, 1000);
+  }
+  sendNotification();
+}
+
+function updateDisplay() {
+  const mins = Math.floor(remaining/60);
+  const secs = remaining % 60;
+  const timeStr = phase==='work'
+    ? `${String(mins).padStart(2,'0')}:${String(secs).padStart(2,'0')}`
+    : String(remaining);
+  document.getElementById('timer-display').textContent = timeStr;
+
+  const phaseLabel = document.getElementById('phase-label');
+  phaseLabel.textContent = phase==='work' ? '作業中' : '休憩中';
+  phaseLabel.className = 'text-xs font-medium mb-1 ' + (phase==='work'?'phase-work':'phase-break');
+
+  document.getElementById('sub-label').textContent = phase==='work' ? '次の休憩まで' : '20フィート先を見て！';
+
+  // Ring
+  const ring = document.getElementById('ring');
+  const circumference = 553;
+  const frac = totalWorkSec > 0 ? remaining / totalWorkSec : 0;
+  ring.style.strokeDashoffset = circumference * (1 - frac);
+  ring.className = 'ring-progress ' + (phase==='break' ? 'break-mode' : '');
+
+  // Overlay timer
+  if(phase==='break') document.getElementById('overlay-timer').textContent = remaining;
+
+  // Stats
+  document.getElementById('stat-cycles').textContent = stats.cycles;
+  document.getElementById('stat-work').textContent = Math.floor(stats.workMin);
+  document.getElementById('stat-breaks').textContent = stats.breaks;
+}
+
+function showOverlay() {
+  const el = document.getElementById('break-overlay');
+  el.classList.remove('hidden');
+  el.classList.add('flex');
+}
+function hideOverlay() {
+  const el = document.getElementById('break-overlay');
+  el.classList.add('hidden');
+  el.classList.remove('flex');
+}
+
+/* ---- Audio ---- */
+function getAudioCtx() {
+  if(!audioCtx) audioCtx = new (window.AudioContext||window.webkitAudioContext)();
+  return audioCtx;
+}
+function playSound(type) {
+  if(!document.getElementById('sound-on').checked) return;
+  try {
+    const ctx = getAudioCtx();
+    const freqs = type==='break' ? [880, 1108, 1318] : [523, 659, 784];
+    freqs.forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0.3, ctx.currentTime + i*0.15);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + i*0.15 + 0.4);
+      osc.start(ctx.currentTime + i*0.15);
+      osc.stop(ctx.currentTime + i*0.15 + 0.4);
+    });
+  } catch(e){}
+}
+
+/* ---- Notifications ---- */
+function requestNotif() {
+  if('Notification' in window && Notification.permission !== 'granted') {
+    Notification.requestPermission();
+  }
+}
+function sendNotification() {
+  if(!document.getElementById('notif-on').checked) return;
+  if('Notification' in window && Notification.permission==='granted') {
+    const msg = phase==='break' ? '休憩タイム！20フィート先を見てください 👁️' : '作業再開！集中モードへ 💪';
+    new Notification('エルゴノミクスタイマー', {body: msg, icon: ''});
+  }
+}
+
+/* ---- Stretch cards ---- */
+function renderStretches() {
+  const grid = document.getElementById('stretch-grid');
+  STRETCHES.forEach(s=>{
+    const card = document.createElement('div');
+    card.className = 'stretch-card bg-gray-900 rounded-xl p-4 border border-gray-800';
+    card.innerHTML = `
+      <div class="flex items-center gap-2 mb-2">
+        <span class="text-2xl" aria-hidden="true">${s.emoji}</span>
+        <span class="font-medium text-sm text-gray-200">${s.name}</span>
+      </div>
+      <p class="text-xs text-gray-400 mb-2">${s.desc}</p>
+      <div class="flex justify-between text-xs">
+        <span class="text-indigo-300">${s.duration}</span>
+        <span class="text-green-400">${s.benefit}</span>
+      </div>
+    `;
+    grid.appendChild(card);
+  });
+}
+
+// init
+loadStorage();
+renderStretches();
+updateDisplay();
+</script>
+</body>
+</html>
